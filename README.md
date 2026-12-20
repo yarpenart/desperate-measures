@@ -2,6 +2,12 @@
 
 Critical Role-inspired Desperate Measures module for Foundry VTT v14 Build 365 and D&amp;D5e 5.3.3.
 
+## Version 0.4.27
+
+Only the active GM saves the Bloodied flag when HP or combat changes. If no GM
+is online, one authorized owner handles the update. Other players can still see
+the status without trying to edit characters or Archon forms they do not own.
+
 ## Version 0.4.26
 
 The HP display and Bloodied checks use the effective maximum HP, including

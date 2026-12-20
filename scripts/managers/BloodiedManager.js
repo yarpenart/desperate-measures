@@ -83,26 +83,39 @@ export class BloodiedManager {
     return current <= threshold;
   }
 
+  // HP and combat hooks run on every connected client. Only one client may
+  // persist the derived flag, even when several players own this character.
+  static canSync(actor) {
+    const user = game.user;
+    if (!user || !actor.isOwner || actor.pack || actor.canUserModify?.(user, "update") === false) return false;
+    const writer = game.users?.activeGM ?? actor.primaryUpdater;
+    if (writer?.id) return writer.id === user.id;
+    // Some synthetic actors have no primary updater. Use the same election
+    // on every client when playing without an active GM.
+    const candidates = Array.from(game.users?.values?.() ?? [])
+      .filter(u => u.active && actor.testUserPermission?.(u, "OWNER"))
+      .map(u => u.id).sort();
+    return candidates[0] === user.id;
+  }
+
+  static pending = new WeakMap();
+
   static async update(actor) {
     if (!actor) return false;
+    if (!this.canSync(actor)) return this.isBloodied(actor);
 
-    const bloodied =
-      this.isBloodied(actor);
-
-    const previous =
-      actor.getFlag(
-        MODULE_ID,
-        FLAGS.BLOODIED
-      );
-
-    if (previous !== bloodied) {
-      await actor.setFlag(
-        MODULE_ID,
-        FLAGS.BLOODIED,
-        bloodied
-      );
-    }
-
-    return bloodied;
+    // Re-read HP and ownership after any earlier write, including a change
+    // from bloodied to healthy while the first update was in flight.
+    const prior = this.pending.get(actor);
+    const task = (prior ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const bloodied = this.isBloodied(actor);
+      if (this.canSync(actor) && actor.getFlag(MODULE_ID, FLAGS.BLOODIED) !== bloodied) {
+        await actor.setFlag(MODULE_ID, FLAGS.BLOODIED, bloodied);
+      }
+      return bloodied;
+    });
+    this.pending.set(actor, task);
+    try { return await task; }
+    finally { if (this.pending.get(actor) === task) this.pending.delete(actor); }
   }
 }
